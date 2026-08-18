@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StudySync</title>
+    <meta name="description" content="Student productivity app - timer, notes, tasks">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#6c5ce7">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- dark mode toggle -->
+    <button id="darkModeBtn" class="dark-toggle" title="Toggle Dark Mode">
+        <i data-lucide="moon" class="icon"></i>
+    </button>
+
+    <!-- header -->
+    <header>
+        <div class="logo">
+            <i data-lucide="layers" class="logo-icon"></i>
+            <h1>StudySync</h1>
+        </div>
+        <p class="subtitle">stay focused, get stuff done</p>
+    </header>
+
+    <!-- main layout -->
+    <main class="main-grid">
+
+        <!-- LEFT COLUMN -->
+        <div class="left-col">
+
+            <!-- pomodoro timer -->
+            <section class="timer-section card">
+                <div class="section-header">
+                    <i data-lucide="timer" class="section-icon"></i>
+                    <h2>Pomodoro Timer</h2>
+                </div>
+                <div class="progress-bar-container">
+                    <div class="progress-bar" id="progressBar"></div>
+                </div>
+                <div class="timer-display" id="timerDisplay">25:00</div>
+                <p class="timer-label" id="timerLabel">Focus Time</p>
+                <div class="timer-buttons">
+                    <button onclick="startTimer()" class="btn-start">
+                        <i data-lucide="play" class="btn-icon"></i>
+                        <span>Start</span>
+                    </button>
+                    <button onclick="pauseTimer()" class="btn-pause">
+                        <i data-lucide="pause" class="btn-icon"></i>
+                        <span>Pause</span>
+                    </button>
+                    <button onclick="resetTimer()" class="btn-reset">
+                        <i data-lucide="rotate-ccw" class="btn-icon"></i>
+                        <span>Reset</span>
+                    </button>
+                </div>
+                <div class="custom-time">
+                    <div class="custom-input-group">
+                        <label for="customFocus">Focus</label>
+                        <div class="input-with-suffix">
+                            <input type="number" id="customFocus" min="1" max="120" value="25">
+                            <span class="suffix">min</span>
+                        </div>
+                    </div>
+                    <div class="custom-input-group">
+                        <label for="customBreak">Break</label>
+                        <div class="input-with-suffix">
+                            <input type="number" id="customBreak" min="1" max="60" value="5">
+                            <span class="suffix">min</span>
+                        </div>
+                    </div>
+                    <button onclick="setCustomTime()" class="btn-set">
+                        <i data-lucide="check" class="btn-icon"></i>
+                        Set
+                    </button>
+                </div>
+                <div class="session-count">
+                    <i data-lucide="target" class="small-icon"></i>
+                    <span>Sessions today: <strong id="sessionCount">0</strong></span>
+                </div>
+                <div class="quote-box" id="quoteBox">
+                    <i data-lucide="quote" class="quote-icon"></i>
+                    <p id="quoteText">Start where you are. Use what you have. Do what you can.</p>
+                </div>
+            </section>
+
+            <!-- task checklist -->
+            <section class="checklist-section card">
+                <div class="section-header">
+                    <i data-lucide="check-square" class="section-icon"></i>
+                    <h2>Task Checklist</h2>
+                </div>
+                <div class="task-input-row">
+                    <input type="text" id="taskInput" placeholder="Add a task..." onkeypress="if(event.key==='Enter') addTask()">
+                    <button onclick="addTask()" class="btn-add">
+                        <i data-lucide="plus" class="btn-icon"></i>
+                    </button>
+                </div>
+                <ul id="taskList" class="task-list"></ul>
+                <button id="clearAllTasksBtn" class="clear-all-btn" onclick="clearAllTasks()" style="display:none;">
+                    <i data-lucide="trash-2" class="btn-icon"></i>
+                    Clear All
+                </button>
+            </section>
+
+            <!-- weekly chart -->
+            <section class="weekly-section card">
+                <div class="section-header">
+                    <i data-lucide="bar-chart-3" class="section-icon"></i>
+                    <h2>This Week</h2>
+                </div>
+                <div class="weekly-chart" id="weeklyChart"></div>
+            </section>
+        </div>
+
+        <!-- RIGHT COLUMN -->
+        <div class="right-col">
+
+            <!-- quick notes -->
+            <section class="notes-section card">
+                <div class="section-header">
+                    <i data-lucide="sticky-note" class="section-icon"></i>
+                    <h2>Quick Notes</h2>
+                </div>
+                <div class="search-wrapper">
+                    <i data-lucide="search" class="search-icon"></i>
+                    <input type="text" id="noteSearch" placeholder="Search notes..." oninput="filterNotes()">
+                </div>
+                <div class="note-input-area">
+                    <input type="text" id="noteInput" placeholder="Write a note..." onkeypress="if(event.key==='Enter') addNote()">
+                    <select id="noteCategory">
+                        <option value="School">School</option>
+                        <option value="Personal">Personal</option>
+                        <option value="Ideas">Ideas</option>
+                    </select>
+                    <button onclick="addNote()" class="btn-add-note">
+                        <i data-lucide="plus" class="btn-icon"></i>
+                        Add
+                    </button>
+                </div>
+                <div id="notesContainer" class="notes-container"></div>
+            </section>
+        </div>
+    </main>
+
+    <!-- bottom bento row -->
+    <div class="bottom-grid">
+        <section class="spotify-section card">
+            <div class="section-header">
+                <i data-lucide="music" class="section-icon"></i>
+                <h2>Study Beats</h2>
+            </div>
+            <div class="spotify-input-row">
+                <input type="text" id="spotifyInput" placeholder="Paste Spotify playlist link...">
+                <button onclick="setSpotifyPlaylist()" class="btn-set">
+                    <i data-lucide="check" class="btn-icon"></i>
+                    Set
+                </button>
+            </div>
+            <div id="spotifyEmbed">
+                <iframe id="spotifyIframe" style="border-radius:10px"
+                    src="https://open.spotify.com/embed/playlist/37i9dQZF1DWWQRwui0ExPn?utm_source=generator"
+                    width="100%" height="152" frameBorder="0" allowfullscreen=""
+                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                    loading="lazy">
+                </iframe>
+            </div>
+        </section>
+
+        <section class="history-section card">
+            <div class="history-content">
+                <i data-lucide="award" class="history-icon"></i>
+                <p id="historyText">Today you completed <strong>0</strong> focus sessions</p>
+            </div>
+        </section>
+    </div>
+
+    <!-- edit note modal -->
+    <div class="modal-overlay" id="editModal">
+        <div class="modal-content card">
+            <div class="modal-header">
+                <i data-lucide="edit-3" class="section-icon"></i>
+                <h3>Edit Note</h3>
+            </div>
+            <textarea id="editNoteText" rows="4"></textarea>
+            <select id="editNoteCategory">
+                <option value="School">School</option>
+                <option value="Personal">Personal</option>
+                <option value="Ideas">Ideas</option>
+            </select>
+            <div class="modal-buttons">
+                <button onclick="saveEditNote()" class="btn-save">
+                    <i data-lucide="check" class="btn-icon"></i>
+                    Save
+                </button>
+                <button class="cancel-btn" onclick="closeEditModal()">
+                    <i data-lucide="x" class="btn-icon"></i>
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
