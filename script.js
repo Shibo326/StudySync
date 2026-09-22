@@ -1,6 +1,9 @@
 // =============================================
 // STUDYSYNC - SCRIPT.JS
-// organized into sections para madali basahin
+// Full feature implementation:
+// timer, tasks, notes, weekly chart, spotify,
+// session history, keyboard shortcuts. All with
+// localStorage persistence.
 // =============================================
 
 // register service worker for PWA/offline support
@@ -14,10 +17,9 @@ if ('serviceWorker' in navigator) {
 
 
 // =============================================================
-// SECTION 1: VARIABLES & CONFIG
+// SECTION 1: VARIABLES
 // =============================================================
 
-// timer stuff
 let focusMinutes = 25;
 let breakMinutes = 5;
 let timeLeft = focusMinutes * 60;
@@ -27,14 +29,25 @@ let timerInterval = null;
 let onBreak = false;
 let sessionCount = 0;
 
-// tasks and notes arrays
 let tasks = [];
 let notes = [];
-
-// for the edit modal
 let editingNoteIndex = null;
+let dragSrcIndex = null;
 
-// motivational quotes
+// localStorage keys (namespaced to avoid collisions)
+const LS = {
+    tasks: 'studysync_tasks',
+    notes: 'studysync_notes',
+    focus: 'studysync_focus',
+    break: 'studysync_break',
+    sessions: 'studysync_sessions',   // { 'YYYY-MM-DD': count }
+    spotify: 'studysync_spotify',
+    hint: 'studysync_hint_dismissed',
+    sound: 'studysync_sound'          // 'beep' | 'chime' | 'off'
+};
+
+let timerSound = 'beep';
+
 const quotes = [
     "Start where you are. Use what you have. Do what you can.",
     "It does not matter how slowly you go as long as you do not stop.",
@@ -55,14 +68,23 @@ const quotes = [
 
 window.onload = function () {
     loadDarkMode();
+    loadSettings();
+    loadSound();
     loadTasks();
     loadNotes();
-    loadSessionHistory();
-    loadStreak();
-    loadWeeklyHistory();
-    loadSpotifyPlaylist();
+    loadSpotify();
+    loadHint();
+
     showRandomQuote();
-    checkFirstVisit();
+    updateTimerDisplay();
+    updateProgressBar();
+    renderTasks();
+    renderNotes();
+    renderWeeklyChart();
+    updateSessionCountDisplay();
+    updateHistoryDisplay();
+    updateStreakDisplay();
+
     setupKeyboardShortcuts();
 
     // initialize lucide icons
@@ -89,7 +111,6 @@ function toggleDarkMode() {
         localStorage.setItem('darkMode', 'off');
         darkModeBtn.innerHTML = '<i data-lucide="moon" class="icon"></i>';
     }
-    // re-init icons after changing innerHTML
     lucide.createIcons();
 }
 
@@ -103,68 +124,22 @@ function loadDarkMode() {
 
 
 // =============================================================
-// SECTION 4: POMODORO TIMER
+// SECTION 4: TIMER
 // =============================================================
 
-function startTimer() {
-    if (timerRunning) return;
-    timerRunning = true;
+function loadSettings() {
+    const f = parseInt(localStorage.getItem(LS.focus), 10);
+    const b = parseInt(localStorage.getItem(LS.break), 10);
+    if (!isNaN(f) && f > 0) focusMinutes = f;
+    if (!isNaN(b) && b > 0) breakMinutes = b;
 
-    if (!onBreak) {
-        showRandomQuote();
-    }
-
-    timerInterval = setInterval(function () {
-        timeLeft--;
-        updateTimerDisplay();
-        updateProgressBar();
-
-        if (timeLeft <= 0) {
-            clearInterval(timerInterval);
-            timerRunning = false;
-            playSound();
-
-            if (!onBreak) {
-                // focus done, switch to break
-                sessionCount++;
-                saveSessionHistory();
-                saveWeeklyHistory();
-                updateSessionDisplay();
-                updateStreak();
-                loadWeeklyHistory();
-
-                onBreak = true;
-                timeLeft = breakMinutes * 60;
-                totalTime = breakMinutes * 60;
-                document.getElementById('timerLabel').textContent = 'Break Time';
-                startTimer();
-            } else {
-                // break done, back to focus
-                onBreak = false;
-                timeLeft = focusMinutes * 60;
-                totalTime = focusMinutes * 60;
-                document.getElementById('timerLabel').textContent = 'Focus Time';
-                updateTimerDisplay();
-                updateProgressBar();
-            }
-        }
-    }, 1000);
-}
-
-function pauseTimer() {
-    clearInterval(timerInterval);
-    timerRunning = false;
-}
-
-function resetTimer() {
-    clearInterval(timerInterval);
-    timerRunning = false;
-    onBreak = false;
     timeLeft = focusMinutes * 60;
     totalTime = focusMinutes * 60;
-    document.getElementById('timerLabel').textContent = 'Focus Time';
-    updateTimerDisplay();
-    updateProgressBar();
+
+    const cf = document.getElementById('customFocus');
+    const cb = document.getElementById('customBreak');
+    if (cf) cf.value = focusMinutes;
+    if (cb) cb.value = breakMinutes;
 }
 
 function updateTimerDisplay() {
@@ -172,53 +147,186 @@ function updateTimerDisplay() {
     const seconds = timeLeft % 60;
     const display = String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
     document.getElementById('timerDisplay').textContent = display;
+
+    // keep the tab title in sync so users see progress while multitasking
+    document.title = display + (onBreak ? ' · Break' : ' · Focus') + ' — StudySync';
+
+    const label = document.getElementById('timerLabel');
+    if (label) label.textContent = onBreak ? 'Break Time' : 'Focus Time';
 }
 
 function updateProgressBar() {
+    const bar = document.getElementById('progressBar');
+    if (!bar) return;
     const elapsed = totalTime - timeLeft;
-    const percent = (elapsed / totalTime) * 100;
-    document.getElementById('progressBar').style.width = percent + '%';
+    const pct = totalTime > 0 ? (elapsed / totalTime) * 100 : 0;
+    bar.style.width = pct + '%';
+}
+
+function startTimer() {
+    if (timerRunning) return;
+    timerRunning = true;
+
+    timerInterval = setInterval(function () {
+        if (timeLeft > 0) {
+            timeLeft--;
+            updateTimerDisplay();
+            updateProgressBar();
+        } else {
+            handleTimerComplete();
+        }
+    }, 1000);
+}
+
+function pauseTimer() {
+    timerRunning = false;
+    clearInterval(timerInterval);
+    timerInterval = null;
+}
+
+function resetTimer() {
+    pauseTimer();
+    onBreak = false;
+    timeLeft = focusMinutes * 60;
+    totalTime = focusMinutes * 60;
+    updateTimerDisplay();
+    updateProgressBar();
+}
+
+function handleTimerComplete() {
+    pauseTimer();
+    notifyTimerDone();
+
+    if (!onBreak) {
+        // finished a focus session -> record it, then switch to break
+        sessionCount++;
+        updateSessionCountDisplay();
+        recordSession();
+        renderWeeklyChart();
+        updateHistoryDisplay();
+        updateStreakDisplay();
+
+        onBreak = true;
+        timeLeft = breakMinutes * 60;
+        totalTime = breakMinutes * 60;
+    } else {
+        // finished a break -> back to focus
+        onBreak = false;
+        timeLeft = focusMinutes * 60;
+        totalTime = focusMinutes * 60;
+    }
+
+    updateTimerDisplay();
+    updateProgressBar();
+    // auto-start the next phase for a continuous pomodoro flow
+    startTimer();
+}
+
+function loadSound() {
+    const saved = localStorage.getItem(LS.sound);
+    if (saved === 'beep' || saved === 'chime' || saved === 'off') {
+        timerSound = saved;
+    }
+    const sel = document.getElementById('soundSelect');
+    if (sel) sel.value = timerSound;
+}
+
+function setSound() {
+    const sel = document.getElementById('soundSelect');
+    if (!sel) return;
+    timerSound = sel.value;
+    localStorage.setItem(LS.sound, timerSound);
+    // give instant feedback so the user hears their choice
+    playSound(timerSound);
+}
+
+function playSound(kind) {
+    if (kind === 'off') return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+
+        if (kind === 'chime') {
+            // three ascending notes for a gentle chime
+            const freqs = [523.25, 659.25, 783.99]; // C5, E5, G5
+            freqs.forEach(function (f, i) {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.value = f;
+                const start = ctx.currentTime + i * 0.18;
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
+                osc.start(start);
+                osc.stop(start + 0.4);
+            });
+        } else {
+            // default single beep
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.type = 'sine';
+            osc.frequency.value = 880;
+            gain.gain.setValueAtTime(0.15, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.6);
+        }
+    } catch (e) {
+        // audio not available, ignore
+    }
+}
+
+function notifyTimerDone() {
+    const msg = onBreak ? 'Break over — back to focus!' : 'Focus session done — take a break!';
+
+    playSound(timerSound);
+
+    // browser notification if permitted
+    if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('StudySync', { body: msg });
+    }
 }
 
 function setCustomTime() {
-    const customFocus = parseInt(document.getElementById('customFocus').value);
-    const customBreak = parseInt(document.getElementById('customBreak').value);
+    const cf = parseInt(document.getElementById('customFocus').value, 10);
+    const cb = parseInt(document.getElementById('customBreak').value, 10);
 
-    if (customFocus > 0 && customFocus <= 120) {
-        focusMinutes = customFocus;
+    if (isNaN(cf) || cf < 1 || cf > 120) {
+        alert('Focus time must be between 1 and 120 minutes.');
+        return;
     }
-    if (customBreak > 0 && customBreak <= 60) {
-        breakMinutes = customBreak;
+    if (isNaN(cb) || cb < 1 || cb > 60) {
+        alert('Break time must be between 1 and 60 minutes.');
+        return;
+    }
+
+    focusMinutes = cf;
+    breakMinutes = cb;
+    localStorage.setItem(LS.focus, focusMinutes);
+    localStorage.setItem(LS.break, breakMinutes);
+
+    // request notification permission on first meaningful interaction
+    if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
     }
 
     resetTimer();
 }
 
-function playSound() {
-    try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioCtx.createOscillator();
-        const gainNode = audioCtx.createGain();
-
-        oscillator.connect(gainNode);
-        gainNode.connect(audioCtx.destination);
-
-        // soft bell-like tone
-        oscillator.frequency.value = 660;
-        oscillator.type = 'sine';
-        gainNode.gain.value = 0.25;
-
-        oscillator.start();
-        // fade out
-        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.8);
-        setTimeout(function () {
-            oscillator.stop();
-            audioCtx.close();
-        }, 800);
-    } catch (e) {
-        console.log('audio error:', e);
-    }
+function updateSessionCountDisplay() {
+    const el = document.getElementById('sessionCount');
+    if (el) el.textContent = sessionCount;
 }
+
+
+// =============================================================
+// SECTION 5: QUOTE
+// =============================================================
 
 function showRandomQuote() {
     const randomIndex = Math.floor(Math.random() * quotes.length);
@@ -227,161 +335,61 @@ function showRandomQuote() {
 
 
 // =============================================================
-// SECTION 5: SESSION HISTORY & STREAKS
-// =============================================================
-
-function loadSessionHistory() {
-    const savedData = localStorage.getItem('sessionData');
-    if (savedData) {
-        const data = JSON.parse(savedData);
-        const today = new Date().toDateString();
-
-        if (data.date === today) {
-            sessionCount = data.count;
-        } else {
-            sessionCount = 0;
-            localStorage.setItem('sessionData', JSON.stringify({ date: today, count: 0 }));
-        }
-    }
-    updateSessionDisplay();
-}
-
-function saveSessionHistory() {
-    const today = new Date().toDateString();
-    localStorage.setItem('sessionData', JSON.stringify({ date: today, count: sessionCount }));
-}
-
-function updateSessionDisplay() {
-    document.getElementById('sessionCount').textContent = sessionCount;
-    document.getElementById('historyText').innerHTML =
-        'Today you completed <strong>' + sessionCount + '</strong> focus sessions';
-}
-
-// streak - counts consecutive days (tracked internally but not displayed)
-function loadStreak() {
-    // still tracking but no UI display
-    const streakData = localStorage.getItem('streakData');
-    if (!streakData) return;
-}
-
-function updateStreak() {
-    const today = new Date().toDateString();
-    const streakData = localStorage.getItem('streakData');
-
-    if (streakData) {
-        const data = JSON.parse(streakData);
-
-        if (data.lastDate === today) return;
-
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-
-        if (data.lastDate === yesterday.toDateString()) {
-            data.streak++;
-        } else {
-            data.streak = 1;
-        }
-
-        data.lastDate = today;
-        localStorage.setItem('streakData', JSON.stringify(data));
-    } else {
-        localStorage.setItem('streakData', JSON.stringify({ streak: 1, lastDate: today }));
-    }
-}
-
-
-// =============================================================
-// SECTION 6: WEEKLY HISTORY CHART
-// =============================================================
-
-function loadWeeklyHistory() {
-    const weekData = getWeekData();
-    renderWeeklyChart(weekData);
-}
-
-function saveWeeklyHistory() {
-    const today = new Date().toDateString();
-    const weeklyRaw = localStorage.getItem('weeklyData');
-    let weeklyData = weeklyRaw ? JSON.parse(weeklyRaw) : {};
-
-    if (weeklyData[today]) {
-        weeklyData[today]++;
-    } else {
-        weeklyData[today] = 1;
-    }
-
-    localStorage.setItem('weeklyData', JSON.stringify(weeklyData));
-}
-
-function getWeekData() {
-    const weeklyRaw = localStorage.getItem('weeklyData');
-    const weeklyData = weeklyRaw ? JSON.parse(weeklyRaw) : {};
-
-    const days = [];
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-    for (let i = 6; i >= 0; i--) {
-        const date = new Date();
-        date.setDate(date.getDate() - i);
-        const dateStr = date.toDateString();
-        days.push({
-            label: dayNames[date.getDay()],
-            count: weeklyData[dateStr] || 0,
-            isToday: i === 0
-        });
-    }
-
-    return days;
-}
-
-function renderWeeklyChart(days) {
-    const container = document.getElementById('weeklyChart');
-    container.innerHTML = '';
-
-    const maxCount = Math.max(...days.map(d => d.count), 1);
-
-    days.forEach(function (day) {
-        const barHeight = (day.count / maxCount) * 60;
-        const barDiv = document.createElement('div');
-        barDiv.className = 'weekly-bar';
-        barDiv.innerHTML = `
-            <span class="bar-count">${day.count}</span>
-            <div class="bar ${day.isToday ? 'today' : ''}" style="height: ${Math.max(barHeight, 4)}px"></div>
-            <span class="day-label">${day.label}</span>
-        `;
-        container.appendChild(barDiv);
-    });
-}
-
-
-// =============================================================
-// SECTION 7: TASK CHECKLIST (with drag & drop)
+// SECTION 6: TASKS
 // =============================================================
 
 function loadTasks() {
-    const saved = localStorage.getItem('tasks');
-    if (saved) {
-        tasks = JSON.parse(saved);
+    try {
+        const raw = localStorage.getItem(LS.tasks);
+        tasks = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(tasks)) tasks = [];
+    } catch (e) {
+        tasks = [];
     }
-    renderTasks();
 }
 
 function saveTasks() {
-    localStorage.setItem('tasks', JSON.stringify(tasks));
+    localStorage.setItem(LS.tasks, JSON.stringify(tasks));
 }
 
 function addTask() {
     const input = document.getElementById('taskInput');
-    const taskText = input.value.trim();
-    if (taskText === '') return;
+    const prioEl = document.getElementById('taskPriority');
+    const dueEl = document.getElementById('taskDue');
+    const text = input.value.trim();
+    if (!text) return;
 
-    tasks.push({ text: taskText, done: false });
+    tasks.push({
+        text: text,
+        done: false,
+        priority: prioEl ? prioEl.value : 'medium',
+        due: dueEl && dueEl.value ? dueEl.value : ''   // 'YYYY-MM-DD'
+    });
     saveTasks();
-    renderTasks();
     input.value = '';
+    if (dueEl) dueEl.value = '';
+    renderTasks();
+}
+
+// priority rank for sorting: high first
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+
+function sortTasks() {
+    // stable-ish sort: incomplete before done, then priority, then due date
+    tasks.sort(function (a, b) {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        const pa = PRIORITY_RANK[a.priority] != null ? PRIORITY_RANK[a.priority] : 1;
+        const pb = PRIORITY_RANK[b.priority] != null ? PRIORITY_RANK[b.priority] : 1;
+        if (pa !== pb) return pa - pb;
+        if (a.due && b.due) return a.due.localeCompare(b.due);
+        if (a.due) return -1;
+        if (b.due) return 1;
+        return 0;
+    });
 }
 
 function toggleTask(index) {
+    if (!tasks[index]) return;
     tasks[index].done = !tasks[index].done;
     saveTasks();
     renderTasks();
@@ -395,109 +403,149 @@ function deleteTask(index) {
 
 function clearAllTasks() {
     if (tasks.length === 0) return;
+    if (!confirm('Clear all tasks? This cannot be undone.')) return;
     tasks = [];
     saveTasks();
     renderTasks();
 }
 
+function dueLabel(due) {
+    // returns { text, overdue } for a YYYY-MM-DD string
+    const today = dateKey(new Date());
+    const d = new Date(due + 'T00:00:00');
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((d - now) / 86400000);
+
+    let text;
+    if (due === today) text = 'Today';
+    else if (diffDays === 1) text = 'Tomorrow';
+    else if (diffDays === -1) text = 'Yesterday';
+    else text = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+    return { text: text, overdue: diffDays < 0 };
+}
+
 function renderTasks() {
-    const taskList = document.getElementById('taskList');
-    taskList.innerHTML = '';
+    const list = document.getElementById('taskList');
+    const clearBtn = document.getElementById('clearAllTasksBtn');
+    list.innerHTML = '';
+
+    sortTasks();
 
     tasks.forEach(function (task, index) {
         const li = document.createElement('li');
-        if (task.done) li.classList.add('done');
-
-        li.draggable = true;
+        li.className = task.done ? 'done' : '';
+        li.setAttribute('draggable', 'true');
         li.dataset.index = index;
 
-        li.innerHTML = `
-            <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask(${index})">
-            <span>${task.text}</span>
-            <button class="delete-btn" onclick="deleteTask(${index})" title="Delete task">
-                <i data-lucide="x" class="small-icon"></i>
-            </button>
-        `;
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = task.done;
+        checkbox.addEventListener('change', function () { toggleTask(index); });
 
-        // drag events
-        li.addEventListener('dragstart', handleDragStart);
-        li.addEventListener('dragover', handleDragOver);
-        li.addEventListener('drop', handleDrop);
-        li.addEventListener('dragend', handleDragEnd);
+        // priority dot
+        const prio = task.priority || 'medium';
+        const dot = document.createElement('span');
+        dot.className = 'priority-dot priority-' + prio;
+        dot.title = prio.charAt(0).toUpperCase() + prio.slice(1) + ' priority';
 
-        taskList.appendChild(li);
+        const span = document.createElement('span');
+        span.textContent = task.text;
+        span.style.flex = '1';
+
+        // due date badge
+        if (task.due) {
+            const info = dueLabel(task.due);
+            const badge = document.createElement('span');
+            badge.className = 'due-badge' + (info.overdue && !task.done ? ' overdue' : '');
+            badge.textContent = info.text;
+            span.appendChild(document.createTextNode(' '));
+            span.appendChild(badge);
+        }
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'delete-btn';
+        delBtn.title = 'Delete task';
+        delBtn.setAttribute('aria-label', 'Delete task');
+        delBtn.innerHTML = '<i data-lucide="x" class="small-icon"></i>';
+        delBtn.addEventListener('click', function () { deleteTask(index); });
+
+        // drag-and-drop reordering
+        li.addEventListener('dragstart', function () {
+            dragSrcIndex = index;
+            li.classList.add('dragging');
+        });
+        li.addEventListener('dragend', function () {
+            li.classList.remove('dragging');
+        });
+        li.addEventListener('dragover', function (e) { e.preventDefault(); });
+        li.addEventListener('drop', function (e) {
+            e.preventDefault();
+            reorderTasks(dragSrcIndex, index);
+        });
+
+        li.appendChild(checkbox);
+        li.appendChild(dot);
+        li.appendChild(span);
+        li.appendChild(delBtn);
+        list.appendChild(li);
     });
 
-    // show/hide clear all
-    const clearBtn = document.getElementById('clearAllTasksBtn');
-    clearBtn.style.display = tasks.length > 0 ? 'inline-flex' : 'none';
-
-    // re-init icons
+    if (clearBtn) clearBtn.style.display = tasks.length > 0 ? 'inline-flex' : 'none';
     lucide.createIcons();
 }
 
-// drag and drop handlers
-let draggedIndex = null;
-
-function handleDragStart(e) {
-    draggedIndex = parseInt(e.target.dataset.index);
-    e.target.classList.add('dragging');
-}
-
-function handleDragOver(e) {
-    e.preventDefault();
-}
-
-function handleDrop(e) {
-    e.preventDefault();
-    const targetLi = e.target.closest('li');
-    if (!targetLi) return;
-
-    const targetIndex = parseInt(targetLi.dataset.index);
-    if (draggedIndex === targetIndex) return;
-
-    const draggedTask = tasks.splice(draggedIndex, 1)[0];
-    tasks.splice(targetIndex, 0, draggedTask);
-
+function reorderTasks(from, to) {
+    if (from === null || to === null || from === to) return;
+    const moved = tasks.splice(from, 1)[0];
+    tasks.splice(to, 0, moved);
+    dragSrcIndex = null;
     saveTasks();
     renderTasks();
 }
 
-function handleDragEnd(e) {
-    e.target.classList.remove('dragging');
-    draggedIndex = null;
-}
-
 
 // =============================================================
-// SECTION 8: QUICK NOTES (edit, export, search)
+// SECTION 7: NOTES
 // =============================================================
 
 function loadNotes() {
-    const saved = localStorage.getItem('notes');
-    if (saved) {
-        notes = JSON.parse(saved);
+    try {
+        const raw = localStorage.getItem(LS.notes);
+        notes = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(notes)) notes = [];
+    } catch (e) {
+        notes = [];
     }
-    renderNotes();
 }
 
 function saveNotes() {
-    localStorage.setItem('notes', JSON.stringify(notes));
+    localStorage.setItem(LS.notes, JSON.stringify(notes));
 }
 
 function addNote() {
     const input = document.getElementById('noteInput');
-    const noteText = input.value.trim();
     const category = document.getElementById('noteCategory').value;
-    if (noteText === '') return;
+    const text = input.value.trim();
+    if (!text) return;
 
-    const now = new Date();
-    const timestamp = now.toLocaleDateString() + ' ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    notes.unshift({
+        text: text,
+        category: category,
+        timestamp: Date.now(),
+        pinned: false
+    });
+    saveNotes();
+    input.value = '';
+    renderNotes();
+}
 
-    notes.push({ text: noteText, category: category, timestamp: timestamp });
+function togglePin(index) {
+    if (!notes[index]) return;
+    notes[index].pinned = !notes[index].pinned;
     saveNotes();
     renderNotes();
-    input.value = '';
 }
 
 function deleteNote(index) {
@@ -507,48 +555,129 @@ function deleteNote(index) {
 }
 
 function editNote(index) {
+    if (!notes[index]) return;
     editingNoteIndex = index;
-    const note = notes[index];
-
-    document.getElementById('editNoteText').value = note.text;
-    document.getElementById('editNoteCategory').value = note.category;
+    document.getElementById('editNoteText').value = notes[index].text;
+    document.getElementById('editNoteCategory').value = notes[index].category;
     document.getElementById('editModal').classList.add('active');
 }
 
 function saveEditNote() {
-    if (editingNoteIndex === null) return;
-
-    const newText = document.getElementById('editNoteText').value.trim();
-    const newCategory = document.getElementById('editNoteCategory').value;
-
-    if (newText === '') return;
-
-    notes[editingNoteIndex].text = newText;
-    notes[editingNoteIndex].category = newCategory;
-
+    if (editingNoteIndex === null || !notes[editingNoteIndex]) {
+        closeEditModal();
+        return;
+    }
+    const text = document.getElementById('editNoteText').value.trim();
+    const category = document.getElementById('editNoteCategory').value;
+    if (!text) {
+        alert('Note cannot be empty.');
+        return;
+    }
+    notes[editingNoteIndex].text = text;
+    notes[editingNoteIndex].category = category;
     saveNotes();
-    renderNotes();
     closeEditModal();
+    renderNotes();
 }
 
 function closeEditModal() {
-    document.getElementById('editModal').classList.remove('active');
     editingNoteIndex = null;
+    document.getElementById('editModal').classList.remove('active');
 }
 
 function filterNotes() {
-    const searchTerm = document.getElementById('noteSearch').value.toLowerCase();
-    const container = document.getElementById('notesContainer');
-    const cards = container.querySelectorAll('.note-card');
+    renderNotes();
+}
 
-    cards.forEach(function (card) {
-        const text = card.querySelector('.note-text').textContent.toLowerCase();
-        if (text.includes(searchTerm)) {
-            card.style.display = 'block';
-        } else {
-            card.style.display = 'none';
-        }
+function formatTimestamp(ts) {
+    const d = new Date(ts);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) +
+        ' · ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderNotes() {
+    const container = document.getElementById('notesContainer');
+    const searchEl = document.getElementById('noteSearch');
+    const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+    container.innerHTML = '';
+
+    let anyShown = false;
+
+    // build display order: pinned first, keeping original indices for actions
+    const order = notes.map(function (_, i) { return i; });
+    order.sort(function (a, b) {
+        const pa = notes[a].pinned ? 0 : 1;
+        const pb = notes[b].pinned ? 0 : 1;
+        return pa - pb;
     });
+
+    order.forEach(function (index) {
+        const note = notes[index];
+        if (query && note.text.toLowerCase().indexOf(query) === -1) return;
+        anyShown = true;
+
+        const card = document.createElement('div');
+        card.className = 'note-card ' + note.category + (note.pinned ? ' pinned' : '');
+
+        const tag = document.createElement('div');
+        tag.className = 'note-category-tag';
+        tag.textContent = note.category;
+
+        const time = document.createElement('div');
+        time.className = 'note-timestamp';
+        time.textContent = note.timestamp ? formatTimestamp(note.timestamp) : '';
+
+        const textEl = document.createElement('div');
+        textEl.className = 'note-text';
+        textEl.textContent = note.text;
+
+        const actions = document.createElement('div');
+        actions.className = 'note-actions';
+
+        const pinBtn = document.createElement('button');
+        pinBtn.title = note.pinned ? 'Unpin note' : 'Pin note';
+        pinBtn.setAttribute('aria-label', pinBtn.title);
+        if (note.pinned) pinBtn.classList.add('active');
+        pinBtn.innerHTML = '<i data-lucide="pin" class="small-icon"></i>';
+        pinBtn.addEventListener('click', function () { togglePin(index); });
+
+        const editBtn = document.createElement('button');
+        editBtn.title = 'Edit note';
+        editBtn.setAttribute('aria-label', 'Edit note');
+        editBtn.innerHTML = '<i data-lucide="edit-3" class="small-icon"></i>';
+        editBtn.addEventListener('click', function () { editNote(index); });
+
+        const delBtn = document.createElement('button');
+        delBtn.title = 'Delete note';
+        delBtn.setAttribute('aria-label', 'Delete note');
+        delBtn.innerHTML = '<i data-lucide="trash-2" class="small-icon"></i>';
+        delBtn.addEventListener('click', function () { deleteNote(index); });
+
+        actions.appendChild(pinBtn);
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+
+        card.appendChild(tag);
+        card.appendChild(time);
+        card.appendChild(textEl);
+        card.appendChild(actions);
+        container.appendChild(card);
+    });
+
+    if (!anyShown) {
+        const empty = document.createElement('div');
+        empty.style.gridColumn = '1 / -1';
+        empty.style.textAlign = 'center';
+        empty.style.padding = '24px 8px';
+        empty.style.color = 'var(--text-secondary)';
+        empty.style.fontSize = '0.8rem';
+        empty.textContent = query
+            ? 'No notes match your search.'
+            : 'No notes yet. Write your first one above.';
+        container.appendChild(empty);
+    }
+
+    lucide.createIcons();
 }
 
 function exportNotes() {
@@ -556,146 +685,322 @@ function exportNotes() {
         alert('No notes to export.');
         return;
     }
-
-    let content = '=== StudySync Notes Export ===\n\n';
-
+    let out = 'StudySync Notes\n===============\n\n';
     notes.forEach(function (note) {
-        content += '[' + note.category + '] ' + note.text + '\n';
-        content += 'Created: ' + (note.timestamp || 'N/A') + '\n';
-        content += '---\n';
+        const stamp = note.timestamp ? formatTimestamp(note.timestamp) : '';
+        out += '[' + note.category + '] ' + stamp + '\n' + note.text + '\n\n';
     });
 
-    const blob = new Blob([content], { type: 'text/plain' });
+    const blob = new Blob([out], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = 'studysync-notes.txt';
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
 }
 
-function renderNotes() {
-    const container = document.getElementById('notesContainer');
-    container.innerHTML = '';
+function triggerImport() {
+    const fileInput = document.getElementById('importFile');
+    if (fileInput) fileInput.click();
+}
 
-    notes.forEach(function (note, index) {
-        const card = document.createElement('div');
-        card.className = 'note-card ' + note.category;
+function importNotes(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
 
-        card.innerHTML = `
-            <div class="note-category-tag">${note.category}</div>
-            <div class="note-timestamp">${note.timestamp || ''}</div>
-            <div class="note-text">${note.text}</div>
-            <div class="note-actions">
-                <button onclick="editNote(${index})" title="Edit">
-                    <i data-lucide="pencil" class="small-icon"></i>
-                </button>
-                <button onclick="deleteNote(${index})" title="Delete">
-                    <i data-lucide="x" class="small-icon"></i>
-                </button>
-            </div>
-        `;
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        const text = e.target.result;
+        const imported = parseNotesFile(text);
+        if (imported.length === 0) {
+            alert('No notes found in that file.');
+        } else {
+            // newest imported notes go on top
+            notes = imported.concat(notes);
+            saveNotes();
+            renderNotes();
+            alert('Imported ' + imported.length + ' note' + (imported.length === 1 ? '' : 's') + '.');
+        }
+        event.target.value = ''; // allow re-importing the same file
+    };
+    reader.readAsText(file);
+}
 
-        container.appendChild(card);
-    });
+function parseNotesFile(text) {
+    // parses the format produced by exportNotes():
+    // [Category] Mon 5 · 09:30 AM
+    // note body...
+    // (blank line separates entries)
+    const validCats = { School: true, Personal: true, Ideas: true };
+    const lines = text.split(/\r?\n/);
+    const result = [];
+    let i = 0;
 
-    // re-apply search filter
-    const searchTerm = document.getElementById('noteSearch').value;
-    if (searchTerm) {
-        filterNotes();
+    // skip the header block if present
+    if (lines[0] && lines[0].indexOf('StudySync Notes') !== -1) {
+        i = 2; // header + underline
     }
 
-    // re-init icons
-    lucide.createIcons();
+    while (i < lines.length) {
+        const line = lines[i];
+        const headerMatch = line && line.match(/^\[([^\]]+)\]/);
+        if (headerMatch) {
+            const cat = validCats[headerMatch[1]] ? headerMatch[1] : 'Personal';
+            // collect body lines until a blank line or next header
+            const body = [];
+            i++;
+            while (i < lines.length && lines[i].trim() !== '' && !/^\[[^\]]+\]/.test(lines[i])) {
+                body.push(lines[i]);
+                i++;
+            }
+            const bodyText = body.join('\n').trim();
+            if (bodyText) {
+                result.push({
+                    text: bodyText,
+                    category: cat,
+                    timestamp: Date.now(),
+                    pinned: false
+                });
+            }
+        } else {
+            i++;
+        }
+    }
+    return result;
 }
 
 
 // =============================================================
-// SECTION 9: KEYBOARD SHORTCUTS
+// SECTION 8: WEEKLY CHART & SESSION HISTORY
 // =============================================================
+
+function dateKey(d) {
+    // local YYYY-MM-DD
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+}
+
+function getSessions() {
+    try {
+        const raw = localStorage.getItem(LS.sessions);
+        const obj = raw ? JSON.parse(raw) : {};
+        return (obj && typeof obj === 'object') ? obj : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function recordSession() {
+    const sessions = getSessions();
+    const key = dateKey(new Date());
+    sessions[key] = (sessions[key] || 0) + 1;
+    localStorage.setItem(LS.sessions, JSON.stringify(sessions));
+}
+
+function loadTodaySessionCount() {
+    const sessions = getSessions();
+    return sessions[dateKey(new Date())] || 0;
+}
+
+function renderWeeklyChart() {
+    const chart = document.getElementById('weeklyChart');
+    if (!chart) return;
+
+    const sessions = getSessions();
+    const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const days = [];
+    const today = new Date();
+
+    // last 7 days ending today
+    for (let i = 6; i >= 0; i--) {
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        days.push({
+            key: dateKey(d),
+            label: dayLabels[d.getDay()],
+            count: sessions[dateKey(d)] || 0,
+            isToday: i === 0
+        });
+    }
+
+    const maxCount = Math.max(1, ...days.map(function (d) { return d.count; }));
+
+    chart.innerHTML = '';
+    days.forEach(function (d) {
+        const wrap = document.createElement('div');
+        wrap.className = 'weekly-bar';
+
+        const count = document.createElement('div');
+        count.className = 'bar-count';
+        count.textContent = d.count;
+
+        const bar = document.createElement('div');
+        bar.className = 'bar' + (d.isToday ? ' today' : '');
+        const heightPct = (d.count / maxCount) * 100;
+        bar.style.height = Math.max(4, heightPct * 0.7) + 'px';
+        bar.title = d.count + ' session' + (d.count === 1 ? '' : 's');
+
+        const label = document.createElement('div');
+        label.className = 'day-label';
+        label.textContent = d.label;
+
+        wrap.appendChild(count);
+        wrap.appendChild(bar);
+        wrap.appendChild(label);
+        chart.appendChild(wrap);
+    });
+}
+
+function updateHistoryDisplay() {
+    const el = document.getElementById('historyTotal');
+    if (!el) return;
+    const sessions = getSessions();
+    let total = 0;
+    for (const k in sessions) {
+        if (Object.prototype.hasOwnProperty.call(sessions, k)) total += sessions[k];
+    }
+    el.textContent = total;
+
+    const todayEl = document.getElementById('historyToday');
+    if (todayEl) todayEl.textContent = loadTodaySessionCount();
+}
+
+function computeStreak() {
+    // consecutive days (ending today or yesterday) that have >= 1 session
+    const sessions = getSessions();
+    let streak = 0;
+    const d = new Date();
+
+    // if today has no sessions yet, the streak can still count up to yesterday
+    if (!sessions[dateKey(d)]) {
+        d.setDate(d.getDate() - 1);
+    }
+    while (sessions[dateKey(d)] && sessions[dateKey(d)] > 0) {
+        streak++;
+        d.setDate(d.getDate() - 1);
+    }
+    return streak;
+}
+
+function updateStreakDisplay() {
+    const el = document.getElementById('streakCount');
+    if (!el) return;
+    const streak = computeStreak();
+    el.textContent = streak;
+    const label = document.getElementById('streakLabel');
+    if (label) label.textContent = streak === 1 ? 'day streak' : 'day streak';
+}
+
+
+// =============================================================
+// SECTION 9: SPOTIFY
+// =============================================================
+
+function loadSpotify() {
+    const saved = localStorage.getItem(LS.spotify);
+    if (saved) {
+        embedSpotify(saved);
+        const input = document.getElementById('spotifyInput');
+        if (input) input.value = saved;
+    }
+}
+
+function setSpotifyPlaylist() {
+    const input = document.getElementById('spotifyInput');
+    if (!input) return;
+    const link = input.value.trim();
+    if (!link) return;
+
+    const embedUrl = parseSpotifyLink(link);
+    if (!embedUrl) {
+        alert('Please paste a valid Spotify playlist, album, or track link.');
+        return;
+    }
+    localStorage.setItem(LS.spotify, link);
+    embedSpotify(link);
+}
+
+function parseSpotifyLink(link) {
+    // accepts: https://open.spotify.com/playlist/ID, /album/ID, /track/ID
+    // also accepts an already-embed URL
+    try {
+        const url = new URL(link);
+        if (url.hostname.indexOf('spotify.com') === -1) return null;
+
+        let path = url.pathname;
+        // strip locale prefix like /intl-en/
+        path = path.replace(/^\/intl-[a-z]+\//, '/');
+
+        const match = path.match(/\/(playlist|album|track|episode|show)\/([A-Za-z0-9]+)/);
+        if (!match) return null;
+
+        return 'https://open.spotify.com/embed/' + match[1] + '/' + match[2];
+    } catch (e) {
+        return null;
+    }
+}
+
+function embedSpotify(link) {
+    const container = document.getElementById('spotifyPlayer');
+    if (!container) return;
+    const embedUrl = parseSpotifyLink(link);
+    if (!embedUrl) return;
+
+    container.innerHTML =
+        '<iframe title="Spotify player" src="' + embedUrl + '" ' +
+        'width="100%" height="352" frameborder="0" ' +
+        'allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" ' +
+        'loading="lazy"></iframe>';
+}
+
+
+// =============================================================
+// SECTION 10: SHORTCUTS HINT + KEYBOARD SHORTCUTS
+// =============================================================
+
+function loadHint() {
+    const hint = document.getElementById('shortcutsHint');
+    if (!hint) return;
+    if (localStorage.getItem(LS.hint) === 'yes') {
+        hint.classList.add('hidden');
+    }
+}
+
+function dismissHint() {
+    const hint = document.getElementById('shortcutsHint');
+    if (hint) hint.classList.add('hidden');
+    localStorage.setItem(LS.hint, 'yes');
+}
 
 function setupKeyboardShortcuts() {
     document.addEventListener('keydown', function (e) {
-        const tag = e.target.tagName.toLowerCase();
+        // Escape always closes the modal
+        if (e.key === 'Escape') {
+            closeEditModal();
+            return;
+        }
+
+        // don't trigger shortcuts while typing in an input/textarea/select
+        const tag = (e.target.tagName || '').toLowerCase();
         if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
-        switch (e.code) {
-            case 'Space':
-                e.preventDefault();
-                if (timerRunning) {
-                    pauseTimer();
-                } else {
-                    startTimer();
-                }
-                break;
-            case 'KeyR':
-                resetTimer();
-                break;
-            case 'KeyD':
-                toggleDarkMode();
-                break;
+        if (e.key === ' ') {
+            // spacebar toggles the timer
+            e.preventDefault();
+            if (timerRunning) {
+                pauseTimer();
+            } else {
+                startTimer();
+            }
+        } else if (e.key.toLowerCase() === 'r') {
+            resetTimer();
+        } else if (e.key.toLowerCase() === 'd') {
+            toggleDarkMode();
         }
     });
-}
-
-
-// =============================================================
-// SECTION 9.5: SPOTIFY PLAYLIST
-// =============================================================
-
-// let users set their own spotify playlist
-function setSpotifyPlaylist() {
-    const input = document.getElementById('spotifyInput');
-    const link = input.value.trim();
-
-    if (link === '') return;
-
-    // extract the playlist/track/album ID from the link
-    // supports links like:
-    // https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn
-    // https://open.spotify.com/track/xyz
-    // https://open.spotify.com/album/xyz
-    let embedUrl = '';
-
-    if (link.includes('open.spotify.com')) {
-        // convert normal link to embed link
-        const url = link.replace('open.spotify.com/', 'open.spotify.com/embed/');
-        // remove any query params and add our own
-        const cleanUrl = url.split('?')[0];
-        embedUrl = cleanUrl + '?utm_source=generator';
-    } else {
-        // if they just pasted an embed url already
-        embedUrl = link;
-    }
-
-    if (embedUrl) {
-        document.getElementById('spotifyIframe').src = embedUrl;
-        localStorage.setItem('spotifyUrl', embedUrl);
-    }
-}
-
-// load saved spotify playlist on startup
-function loadSpotifyPlaylist() {
-    const saved = localStorage.getItem('spotifyUrl');
-    if (saved) {
-        document.getElementById('spotifyIframe').src = saved;
-    }
-}
-
-
-// =============================================================
-// SECTION 10: FIRST VISIT / ONBOARDING
-// =============================================================
-
-function checkFirstVisit() {
-    const visited = localStorage.getItem('hasVisited');
-    if (!visited) {
-        localStorage.setItem('hasVisited', 'true');
-    } else {
-        document.getElementById('shortcutsHint').classList.add('hidden');
-    }
-}
-
-function dismissShortcuts() {
-    document.getElementById('shortcutsHint').classList.add('hidden');
 }
