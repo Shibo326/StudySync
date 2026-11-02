@@ -6,15 +6,15 @@
     <title>StudySync</title>
     <meta name="description" content="Student productivity app - timer, notes, tasks">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#6c5ce7">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#7c5cfc">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
     <!-- dark mode toggle -->
-    <button id="darkModeBtn" class="dark-toggle" title="Toggle Dark Mode">
+    <button id="darkModeBtn" class="dark-toggle" title="Toggle Dark Mode" aria-label="Toggle dark mode">
         <i data-lucide="moon" class="icon"></i>
     </button>
 
@@ -25,12 +25,15 @@
             <h1>StudySync</h1>
         </div>
         <p class="subtitle">stay focused, get stuff done</p>
+        <div class="header-dots" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+        </div>
     </header>
 
     <!-- keyboard shortcuts hint -->
-    <div class="shortcuts-hint" id="shortcutsHint">
-        <i data-lucide="keyboard" class="hint-icon"></i>
-        <p><strong>Space</strong> start/pause · <strong>R</strong> reset · <strong>D</strong> dark mode · <strong>Esc</strong> close</p>
+    <div class="shortcuts-hint" id="shortcutsHint" role="note">
+        <i data-lucide="keyboard" class="hint-icon" aria-hidden="true"></i>
+        <p><kbd>Space</kbd> start/pause &nbsp;·&nbsp; <kbd>R</kbd> reset &nbsp;·&nbsp; <kbd>D</kbd> dark mode &nbsp;·&nbsp; <kbd>Esc</kbd> close</p>
         <button onclick="dismissHint()">Got it</button>
     </div>
 
@@ -41,27 +44,26 @@
         <div class="left-col">
 
             <!-- pomodoro timer -->
-            <section class="timer-section card">
+            <section class="timer-section card" aria-label="Pomodoro Timer">
                 <div class="section-header">
-                    <i data-lucide="timer" class="section-icon"></i>
+                    <span class="icon-badge"><i data-lucide="timer" class="section-icon" aria-hidden="true"></i></span>
                     <h2>Pomodoro Timer</h2>
                 </div>
-                <div class="progress-bar-container">
+                <div class="progress-bar-container" role="progressbar" aria-label="Session progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
                     <div class="progress-bar" id="progressBar"></div>
+                    <span class="progress-tick" style="left:25%" aria-hidden="true"></span>
+                    <span class="progress-tick" style="left:50%" aria-hidden="true"></span>
+                    <span class="progress-tick" style="left:75%" aria-hidden="true"></span>
                 </div>
-                <div class="timer-display" id="timerDisplay">25:00</div>
+                <div class="timer-display" id="timerDisplay" aria-live="polite" aria-label="Time remaining">25:00</div>
                 <p class="timer-label" id="timerLabel">Focus Time</p>
                 <div class="timer-buttons">
-                    <button onclick="startTimer()" class="btn-start">
-                        <i data-lucide="play" class="btn-icon"></i>
+                    <button id="timerToggleBtn" onclick="toggleTimer()" class="btn-start" aria-label="Start timer">
+                        <i data-lucide="play" class="btn-icon" aria-hidden="true"></i>
                         <span>Start</span>
                     </button>
-                    <button onclick="pauseTimer()" class="btn-pause">
-                        <i data-lucide="pause" class="btn-icon"></i>
-                        <span>Pause</span>
-                    </button>
-                    <button onclick="resetTimer()" class="btn-reset">
-                        <i data-lucide="rotate-ccw" class="btn-icon"></i>
+                    <button onclick="resetTimer()" class="btn-reset" aria-label="Reset timer">
+                        <i data-lucide="rotate-ccw" class="btn-icon" aria-hidden="true"></i>
                         <span>Reset</span>
                     </button>
                 </div>
@@ -69,29 +71,29 @@
                     <div class="custom-input-group">
                         <label for="customFocus">Focus</label>
                         <div class="input-with-suffix">
-                            <input type="number" id="customFocus" min="1" max="120" value="25">
-                            <span class="suffix">min</span>
+                            <input type="number" id="customFocus" min="1" max="120" value="25" aria-label="Focus duration in minutes">
+                            <span class="suffix" aria-hidden="true">min</span>
                         </div>
                     </div>
                     <div class="custom-input-group">
                         <label for="customBreak">Break</label>
                         <div class="input-with-suffix">
-                            <input type="number" id="customBreak" min="1" max="60" value="5">
-                            <span class="suffix">min</span>
+                            <input type="number" id="customBreak" min="1" max="60" value="5" aria-label="Break duration in minutes">
+                            <span class="suffix" aria-hidden="true">min</span>
                         </div>
                     </div>
-                    <button onclick="setCustomTime()" class="btn-set">
-                        <i data-lucide="check" class="btn-icon"></i>
+                    <button onclick="setCustomTime()" class="btn-set" aria-label="Set custom timer">
+                        <i data-lucide="check" class="btn-icon" aria-hidden="true"></i>
                         Set
                     </button>
                 </div>
                 <div class="timer-extras">
                     <div class="session-count">
-                        <i data-lucide="target" class="small-icon"></i>
+                        <i data-lucide="target" class="small-icon" aria-hidden="true"></i>
                         <span>Sessions today: <strong id="sessionCount">0</strong></span>
                     </div>
                     <div class="sound-control">
-                        <i data-lucide="volume-2" class="small-icon"></i>
+                        <i data-lucide="volume-2" class="small-icon" aria-hidden="true"></i>
                         <label for="soundSelect">Alarm</label>
                         <select id="soundSelect" onchange="setSound()">
                             <option value="beep">Beep</option>
@@ -99,52 +101,60 @@
                             <option value="off">Off</option>
                         </select>
                     </div>
-                    <div class="streak-badge" title="Consecutive days with a focus session">
-                        <i data-lucide="flame" class="small-icon"></i>
+                    <div class="streak-badge" title="Consecutive days with a focus session" aria-label="Day streak">
+                        <i data-lucide="flame" class="small-icon" aria-hidden="true"></i>
                         <strong id="streakCount">0</strong>
                         <span id="streakLabel">day streak</span>
                     </div>
                 </div>
                 <div class="quote-box" id="quoteBox">
-                    <i data-lucide="quote" class="quote-icon"></i>
+                    <i data-lucide="quote" class="quote-icon" aria-hidden="true"></i>
                     <p id="quoteText">Start where you are. Use what you have. Do what you can.</p>
                 </div>
             </section>
 
             <!-- task checklist -->
-            <section class="checklist-section card">
+            <section class="checklist-section card" aria-label="Task Checklist">
                 <div class="section-header">
-                    <i data-lucide="check-square" class="section-icon"></i>
+                    <span class="icon-badge"><i data-lucide="check-square" class="section-icon" aria-hidden="true"></i></span>
                     <h2>Task Checklist</h2>
+                    <span id="taskCountBadge" class="count-badge"></span>
+                    <span id="taskProgressLabel" class="task-progress-label"></span>
                 </div>
                 <div class="task-input-row">
-                    <input type="text" id="taskInput" placeholder="Add a task..." onkeypress="if(event.key==='Enter') addTask()">
-                    <button onclick="addTask()" class="btn-add">
-                        <i data-lucide="plus" class="btn-icon"></i>
+                    <input type="text" id="taskInput" placeholder="What do you need to do?" onkeypress="if(event.key==='Enter') addTask()" aria-label="New task">
+                    <button onclick="addTask()" class="btn-add" aria-label="Add task">
+                        <i data-lucide="plus" class="btn-icon" aria-hidden="true"></i>
                     </button>
                 </div>
                 <div class="task-meta-row">
-                    <select id="taskPriority" title="Priority" aria-label="Task priority">
-                        <option value="high">High</option>
+                    <select id="taskPriority" title="Difficulty" aria-label="Task difficulty">
+                        <option value="hard">Hard</option>
                         <option value="medium" selected>Medium</option>
-                        <option value="low">Low</option>
+                        <option value="easy">Easy</option>
                     </select>
                     <input type="date" id="taskDue" title="Due date" aria-label="Task due date">
                 </div>
-                <ul id="taskList" class="task-list"></ul>
+                <div class="section-divider" aria-hidden="true"></div>
+                <ul id="taskList" class="task-list" aria-label="Task list"></ul>
                 <button id="clearAllTasksBtn" class="clear-all-btn" onclick="clearAllTasks()" style="display:none;">
-                    <i data-lucide="trash-2" class="btn-icon"></i>
+                    <i data-lucide="trash-2" class="btn-icon" aria-hidden="true"></i>
                     Clear All
                 </button>
+                <div id="clearConfirm" class="clear-confirm hidden">
+                    <span class="clear-confirm-text">Are you sure?</span>
+                    <button class="clear-confirm-yes" onclick="confirmClearTasks()" aria-label="Yes, clear all tasks">Yes, clear</button>
+                    <button class="clear-confirm-no" onclick="hideClearConfirm()" aria-label="Cancel clear all">Cancel</button>
+                </div>
             </section>
 
             <!-- weekly chart -->
-            <section class="weekly-section card">
+            <section class="weekly-section card" aria-label="This Week's Sessions">
                 <div class="section-header">
-                    <i data-lucide="bar-chart-3" class="section-icon"></i>
+                    <span class="icon-badge"><i data-lucide="bar-chart-3" class="section-icon" aria-hidden="true"></i></span>
                     <h2>This Week</h2>
                 </div>
-                <div class="weekly-chart" id="weeklyChart"></div>
+                <div class="weekly-chart" id="weeklyChart" aria-label="Weekly session chart"></div>
             </section>
         </div>
 
@@ -152,39 +162,41 @@
         <div class="right-col">
 
             <!-- quick notes -->
-            <section class="notes-section card">
+            <section class="notes-section card" aria-label="Quick Notes">
                 <div class="section-header">
-                    <i data-lucide="sticky-note" class="section-icon"></i>
+                    <span class="icon-badge"><i data-lucide="sticky-note" class="section-icon" aria-hidden="true"></i></span>
                     <h2>Quick Notes</h2>
+                    <span id="noteCountBadge" class="count-badge"></span>
                 </div>
                 <div class="search-wrapper">
-                    <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="noteSearch" placeholder="Search notes..." oninput="filterNotes()">
+                    <i data-lucide="search" class="search-icon" aria-hidden="true"></i>
+                    <input type="search" id="noteSearch" placeholder="Search notes..." oninput="filterNotes()" aria-label="Search notes">
                 </div>
                 <div class="note-input-area">
-                    <input type="text" id="noteInput" placeholder="Write a note..." onkeypress="if(event.key==='Enter') addNote()">
-                    <select id="noteCategory">
+                    <input type="text" id="noteInput" placeholder="Write a note..." onkeypress="if(event.key==='Enter') addNote()" aria-label="New note">
+                    <select id="noteCategory" aria-label="Note category">
                         <option value="School">School</option>
                         <option value="Personal">Personal</option>
                         <option value="Ideas">Ideas</option>
                     </select>
                     <button onclick="addNote()" class="btn-add-note">
-                        <i data-lucide="plus" class="btn-icon"></i>
+                        <i data-lucide="plus" class="btn-icon" aria-hidden="true"></i>
                         Add
                     </button>
                 </div>
+                <div class="char-count-row"><span id="noteCharCount" class="char-count">0 / 200</span></div>
                 <div class="notes-toolbar">
                     <button onclick="exportNotes()" class="export-btn">
-                        <i data-lucide="download" class="btn-icon"></i>
+                        <i data-lucide="download" class="btn-icon" aria-hidden="true"></i>
                         Export
                     </button>
                     <button onclick="triggerImport()" class="export-btn">
-                        <i data-lucide="upload" class="btn-icon"></i>
+                        <i data-lucide="upload" class="btn-icon" aria-hidden="true"></i>
                         Import
                     </button>
-                    <input type="file" id="importFile" accept=".txt,text/plain" style="display:none;" onchange="importNotes(event)">
+                    <input type="file" id="importFile" accept=".txt,text/plain" style="display:none;" onchange="importNotes(event)" aria-hidden="true">
                 </div>
-                <div id="notesContainer" class="notes-container"></div>
+                <div id="notesContainer" class="notes-container" aria-live="polite"></div>
             </section>
         </div>
     </main>
@@ -193,15 +205,15 @@
     <div class="bottom-grid">
 
         <!-- spotify focus music -->
-        <section class="spotify-section card">
+        <section class="spotify-section card" aria-label="Focus Music">
             <div class="section-header">
-                <i data-lucide="music" class="section-icon"></i>
+                <span class="icon-badge"><i data-lucide="music" class="section-icon" aria-hidden="true"></i></span>
                 <h2>Focus Music</h2>
             </div>
             <div class="spotify-input-row">
-                <input type="text" id="spotifyInput" placeholder="Paste a Spotify playlist link..." onkeypress="if(event.key==='Enter') setSpotifyPlaylist()">
-                <button onclick="setSpotifyPlaylist()" class="btn-set">
-                    <i data-lucide="check" class="btn-icon"></i>
+                <input type="url" id="spotifyInput" placeholder="Paste a Spotify playlist link..." onkeypress="if(event.key==='Enter') setSpotifyPlaylist()" aria-label="Spotify playlist URL">
+                <button onclick="setSpotifyPlaylist()" class="btn-set" aria-label="Set Spotify playlist">
+                    <i data-lucide="check" class="btn-icon" aria-hidden="true"></i>
                     Set
                 </button>
             </div>
@@ -209,35 +221,41 @@
         </section>
 
         <!-- session history -->
-        <section class="history-section card">
+        <section class="history-section card" aria-label="Session History">
             <div class="history-content">
-                <i data-lucide="history" class="history-icon"></i>
-                <p>Today: <strong id="historyToday">0</strong> sessions</p>
-                <p>All time: <strong id="historyTotal">0</strong> sessions</p>
+                <span class="icon-badge"><i data-lucide="history" class="section-icon" aria-hidden="true"></i></span>
+                <div class="history-stat">
+                    <span class="history-stat-number" id="historyToday">0</span>
+                    <span class="history-stat-label">Today</span>
+                </div>
+                <div class="history-stat">
+                    <span class="history-stat-number" id="historyTotal">0</span>
+                    <span class="history-stat-label">All Time</span>
+                </div>
             </div>
         </section>
     </div>
 
     <!-- edit note modal -->
-    <div class="modal-overlay" id="editModal">
+    <div class="modal-overlay" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
         <div class="modal-content card">
             <div class="modal-header">
-                <i data-lucide="edit-3" class="section-icon"></i>
-                <h3>Edit Note</h3>
+                <span class="icon-badge"><i data-lucide="edit-3" class="section-icon" aria-hidden="true"></i></span>
+                <h3 id="editModalTitle">Edit Note</h3>
             </div>
-            <textarea id="editNoteText" rows="4"></textarea>
-            <select id="editNoteCategory">
+            <textarea id="editNoteText" rows="4" aria-label="Note text"></textarea>
+            <select id="editNoteCategory" aria-label="Note category">
                 <option value="School">School</option>
                 <option value="Personal">Personal</option>
                 <option value="Ideas">Ideas</option>
             </select>
             <div class="modal-buttons">
                 <button onclick="saveEditNote()" class="btn-save">
-                    <i data-lucide="check" class="btn-icon"></i>
+                    <i data-lucide="check" class="btn-icon" aria-hidden="true"></i>
                     Save
                 </button>
                 <button class="cancel-btn" onclick="closeEditModal()">
-                    <i data-lucide="x" class="btn-icon"></i>
+                    <i data-lucide="x" class="btn-icon" aria-hidden="true"></i>
                     Cancel
                 </button>
             </div>
@@ -245,5 +263,8 @@
     </div>
 
     <script src="script.js"></script>
+
+    <!-- toast container -->
+    <div class="toast-container" id="toastContainer"></div>
 </body>
 </html>

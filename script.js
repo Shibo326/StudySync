@@ -87,6 +87,10 @@ window.onload = function () {
 
     setupKeyboardShortcuts();
 
+    // randomize initial priority selection
+    const prioEl = document.getElementById('taskPriority');
+    if (prioEl) prioEl.value = randomPriority();
+
     // initialize lucide icons
     lucide.createIcons();
 };
@@ -163,9 +167,33 @@ function updateProgressBar() {
     bar.style.width = pct + '%';
 }
 
+function toggleTimer() {
+    if (timerRunning) {
+        pauseTimer();
+        var btn = document.getElementById('timerToggleBtn');
+        if (btn) {
+            btn.innerHTML = '<i data-lucide="play" class="btn-icon" aria-hidden="true"></i><span>Start</span>';
+            btn.setAttribute('aria-label', 'Start timer');
+            btn.className = 'btn-start';
+        }
+        lucide.createIcons();
+    } else {
+        startTimer();
+        var btn = document.getElementById('timerToggleBtn');
+        if (btn) {
+            btn.innerHTML = '<i data-lucide="pause" class="btn-icon" aria-hidden="true"></i><span>Pause</span>';
+            btn.setAttribute('aria-label', 'Pause timer');
+            btn.className = 'btn-pause';
+        }
+        lucide.createIcons();
+    }
+}
+
 function startTimer() {
     if (timerRunning) return;
     timerRunning = true;
+    const bar = document.getElementById('progressBar');
+    if (bar) bar.classList.add('running');
 
     timerInterval = setInterval(function () {
         if (timeLeft > 0) {
@@ -182,6 +210,8 @@ function pauseTimer() {
     timerRunning = false;
     clearInterval(timerInterval);
     timerInterval = null;
+    const bar = document.getElementById('progressBar');
+    if (bar) bar.classList.remove('running');
 }
 
 function resetTimer() {
@@ -191,6 +221,13 @@ function resetTimer() {
     totalTime = focusMinutes * 60;
     updateTimerDisplay();
     updateProgressBar();
+    var toggleBtn = document.getElementById('timerToggleBtn');
+    if (toggleBtn) {
+        toggleBtn.innerHTML = '<i data-lucide="play" class="btn-icon" aria-hidden="true"></i><span>Start</span>';
+        toggleBtn.setAttribute('aria-label', 'Start timer');
+        toggleBtn.className = 'btn-start';
+        lucide.createIcons();
+    }
 }
 
 function handleTimerComplete() {
@@ -198,28 +235,41 @@ function handleTimerComplete() {
     notifyTimerDone();
 
     if (!onBreak) {
-        // finished a focus session -> record it, then switch to break
         sessionCount++;
         updateSessionCountDisplay();
         recordSession();
         renderWeeklyChart();
         updateHistoryDisplay();
         updateStreakDisplay();
+        showToast('Focus session done — take a break!', 'success', 'check-circle');
 
         onBreak = true;
         timeLeft = breakMinutes * 60;
         totalTime = breakMinutes * 60;
     } else {
-        // finished a break -> back to focus
+        showToast('Break over — back to focus!', 'info', 'zap');
         onBreak = false;
         timeLeft = focusMinutes * 60;
         totalTime = focusMinutes * 60;
     }
 
+    // toggle break-mode colour on the timer display
+    const disp = document.getElementById('timerDisplay');
+    if (disp) {
+        if (onBreak) { disp.classList.add('break-mode'); }
+        else         { disp.classList.remove('break-mode'); }
+    }
+
     updateTimerDisplay();
     updateProgressBar();
-    // auto-start the next phase for a continuous pomodoro flow
     startTimer();
+    var toggleBtn = document.getElementById('timerToggleBtn');
+    if (toggleBtn) {
+        toggleBtn.innerHTML = '<i data-lucide="pause" class="btn-icon" aria-hidden="true"></i><span>Pause</span>';
+        toggleBtn.setAttribute('aria-label', 'Pause timer');
+        toggleBtn.className = 'btn-pause';
+        lucide.createIcons();
+    }
 }
 
 function loadSound() {
@@ -352,27 +402,38 @@ function saveTasks() {
     localStorage.setItem(LS.tasks, JSON.stringify(tasks));
 }
 
+function randomPriority() {
+    const priorities = ['hard', 'medium', 'easy'];
+    return priorities[Math.floor(Math.random() * priorities.length)];
+}
+
 function addTask() {
     const input = document.getElementById('taskInput');
     const prioEl = document.getElementById('taskPriority');
     const dueEl = document.getElementById('taskDue');
     const text = input.value.trim();
-    if (!text) return;
+    if (!text) {
+        shakeEl(input);
+        return;
+    }
 
     tasks.push({
         text: text,
         done: false,
         priority: prioEl ? prioEl.value : 'medium',
-        due: dueEl && dueEl.value ? dueEl.value : ''   // 'YYYY-MM-DD'
+        due: dueEl && dueEl.value ? dueEl.value : ''
     });
     saveTasks();
     input.value = '';
     if (dueEl) dueEl.value = '';
+    if (prioEl) prioEl.value = randomPriority();
     renderTasks();
+    document.getElementById('taskInput').focus();
+    showToast('Task added!', 'success', 'check');
 }
 
-// priority rank for sorting: high first
-const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+// difficulty rank for sorting: hard first
+const PRIORITY_RANK = { hard: 0, medium: 1, easy: 2 };
 
 function sortTasks() {
     // stable-ish sort: incomplete before done, then priority, then due date
@@ -393,6 +454,13 @@ function toggleTask(index) {
     tasks[index].done = !tasks[index].done;
     saveTasks();
     renderTasks();
+    // brief "just-done" bounce on the newly toggled item
+    const list = document.getElementById('taskList');
+    const items = list.querySelectorAll('li');
+    if (items[index]) {
+        items[index].classList.add('just-done');
+        setTimeout(function () { items[index].classList.remove('just-done'); }, 420);
+    }
 }
 
 function deleteTask(index) {
@@ -403,10 +471,12 @@ function deleteTask(index) {
 
 function clearAllTasks() {
     if (tasks.length === 0) return;
-    if (!confirm('Clear all tasks? This cannot be undone.')) return;
-    tasks = [];
-    saveTasks();
-    renderTasks();
+    showClearConfirm();
+}
+
+function showClearConfirm() {
+    const div = document.getElementById('clearConfirm');
+    if (div) div.classList.remove('hidden');
 }
 
 function dueLabel(due) {
@@ -433,6 +503,12 @@ function renderTasks() {
 
     sortTasks();
 
+    var taskBadge = document.getElementById('taskCountBadge');
+    if (taskBadge) taskBadge.textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
+    var doneCount = tasks.filter(function(t) { return t.done; }).length;
+    var progressLabel = document.getElementById('taskProgressLabel');
+    if (progressLabel) progressLabel.textContent = tasks.length > 0 ? doneCount + ' / ' + tasks.length + ' done' : '';
+
     tasks.forEach(function (task, index) {
         const li = document.createElement('li');
         li.className = task.done ? 'done' : '';
@@ -444,11 +520,11 @@ function renderTasks() {
         checkbox.checked = task.done;
         checkbox.addEventListener('change', function () { toggleTask(index); });
 
-        // priority dot
+        // difficulty dot
         const prio = task.priority || 'medium';
         const dot = document.createElement('span');
         dot.className = 'priority-dot priority-' + prio;
-        dot.title = prio.charAt(0).toUpperCase() + prio.slice(1) + ' priority';
+        dot.title = prio.charAt(0).toUpperCase() + prio.slice(1) + ' difficulty';
 
         const span = document.createElement('span');
         span.textContent = task.text;
@@ -493,6 +569,7 @@ function renderTasks() {
     });
 
     if (clearBtn) clearBtn.style.display = tasks.length > 0 ? 'inline-flex' : 'none';
+    if (tasks.length === 0) hideClearConfirm();
     lucide.createIcons();
 }
 
@@ -528,7 +605,10 @@ function addNote() {
     const input = document.getElementById('noteInput');
     const category = document.getElementById('noteCategory').value;
     const text = input.value.trim();
-    if (!text) return;
+    if (!text) {
+        shakeEl(input);
+        return;
+    }
 
     notes.unshift({
         text: text,
@@ -539,6 +619,7 @@ function addNote() {
     saveNotes();
     input.value = '';
     renderNotes();
+    showToast('Note added!', 'success', 'sticky-note');
 }
 
 function togglePin(index) {
@@ -570,7 +651,7 @@ function saveEditNote() {
     const text = document.getElementById('editNoteText').value.trim();
     const category = document.getElementById('editNoteCategory').value;
     if (!text) {
-        alert('Note cannot be empty.');
+        shakeEl(document.getElementById('editNoteText'));
         return;
     }
     notes[editingNoteIndex].text = text;
@@ -578,6 +659,7 @@ function saveEditNote() {
     saveNotes();
     closeEditModal();
     renderNotes();
+    showToast('Note saved!', 'success', 'check-circle');
 }
 
 function closeEditModal() {
@@ -918,7 +1000,7 @@ function setSpotifyPlaylist() {
 
     const embedUrl = parseSpotifyLink(link);
     if (!embedUrl) {
-        alert('Please paste a valid Spotify playlist, album, or track link.');
+        showToast('Please paste a valid Spotify playlist, album, or track link.', 'error', 'alert-circle');
         return;
     }
     localStorage.setItem(LS.spotify, link);
@@ -992,11 +1074,7 @@ function setupKeyboardShortcuts() {
         if (e.key === ' ') {
             // spacebar toggles the timer
             e.preventDefault();
-            if (timerRunning) {
-                pauseTimer();
-            } else {
-                startTimer();
-            }
+            toggleTimer();
         } else if (e.key.toLowerCase() === 'r') {
             resetTimer();
         } else if (e.key.toLowerCase() === 'd') {
@@ -1004,3 +1082,125 @@ function setupKeyboardShortcuts() {
         }
     });
 }
+
+
+// =============================================================
+// SECTION 11: QoL — TOAST · RIPPLE · SHAKE · COUNT-UP
+// =============================================================
+
+// ── Toast notification ──────────────────────────────────────
+function showToast(message, type, icon) {
+    type = type || 'info';
+    icon = icon || (type === 'success' ? 'check-circle' : type === 'error' ? 'alert-circle' : 'info');
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+
+    const toast = document.createElement('div');
+    toast.className = 'toast ' + type;
+    toast.innerHTML = '<i data-lucide="' + icon + '" style="width:14px;height:14px;flex-shrink:0;stroke-width:2;"></i>'
+        + '<span>' + message + '</span>';
+    container.appendChild(toast);
+    lucide.createIcons({ nodes: [toast] });
+
+    setTimeout(function () {
+        toast.classList.add('fade-out');
+        setTimeout(function () {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 280);
+    }, 2800);
+}
+
+// ── Ripple on any button with overflow:hidden ────────────────
+document.addEventListener('click', function (e) {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+
+    const ripple = document.createElement('span');
+    ripple.className = 'ripple';
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    ripple.style.width  = size + 'px';
+    ripple.style.height = size + 'px';
+    ripple.style.left   = (e.clientX - rect.left - size / 2) + 'px';
+    ripple.style.top    = (e.clientY - rect.top  - size / 2) + 'px';
+    btn.appendChild(ripple);
+    setTimeout(function () { ripple.remove(); }, 580);
+});
+
+// ── Shake helper (empty input feedback) ─────────────────────
+function shakeEl(el) {
+    if (!el) return;
+    el.classList.remove('shake');
+    // force reflow so re-adding the class triggers the animation
+    void el.offsetWidth;
+    el.classList.add('shake');
+    setTimeout(function () { el.classList.remove('shake'); }, 400);
+}
+
+// ── Animated count-up for history stat numbers ───────────────
+function animateCount(el, target) {
+    if (!el) return;
+    const start = parseInt(el.textContent, 10) || 0;
+    if (start === target) return;
+    const duration = 600;
+    const startTime = performance.now();
+    function step(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        // ease-out
+        const eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = Math.round(start + (target - start) * eased);
+        if (progress < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+}
+
+// Override updateHistoryDisplay to use count-up animation
+var _origUpdateHistoryDisplay = updateHistoryDisplay;
+updateHistoryDisplay = function () {
+    const sessions = getSessions();
+    let total = 0;
+    for (var k in sessions) {
+        if (Object.prototype.hasOwnProperty.call(sessions, k)) total += sessions[k];
+    }
+    const todayCount = loadTodaySessionCount();
+
+    const todayEl = document.getElementById('historyToday');
+    const totalEl = document.getElementById('historyTotal');
+    animateCount(todayEl, todayCount);
+    animateCount(totalEl, total);
+};
+
+
+// =============================================================
+// SECTION 12: CLEAR CONFIRM UI + NOTE CHAR COUNT
+// =============================================================
+
+function hideClearConfirm() {
+    const div = document.getElementById('clearConfirm');
+    if (div) div.classList.add('hidden');
+}
+
+function confirmClearTasks() {
+    tasks = [];
+    saveTasks();
+    renderTasks();
+    hideClearConfirm();
+}
+
+// Note character counter
+(function () {
+    var noteInput = document.getElementById('noteInput');
+    var charCount = document.getElementById('noteCharCount');
+    if (!noteInput || !charCount) return;
+    var MAX = 200;
+    noteInput.addEventListener('input', function () {
+        var len = noteInput.value.length;
+        charCount.textContent = len + ' / ' + MAX;
+        charCount.style.color = len > MAX ? 'var(--accent2)' : '';
+        if (noteInput.value.length > MAX) {
+            noteInput.value = noteInput.value.slice(0, MAX);
+            charCount.textContent = MAX + ' / ' + MAX;
+        }
+    });
+}());
